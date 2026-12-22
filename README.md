@@ -2,6 +2,8 @@
 
 A [Docker Compose](https://docs.docker.com/compose/) stack for **[Scanopy](https://scanopy.net/)** — an open-source (AGPL-3.0) network discovery and documentation platform that scans your network on a schedule and turns it into self-updating topology diagrams: L2 (physical), L3 (logical), workloads, and applications. No agent per device — a single daemon discovers hosts, fingerprints 400+ services, and maps how everything connects.
 
+On the homelab estate this runs as a Dockhand git stack on the Docker host (192.168.1.50), served at **scanopy.miikonet.net** (Caddy → `192.168.1.50:60072`). The live stack's `.env.dockhand` currently carries no variables, so it runs on the compose defaults below (including the default `POSTGRES_PASSWORD` — set a real one via the env store before sharing this box's network map).
+
 ![Docker Compose](https://img.shields.io/badge/docker--compose-ready-2496ED?logo=docker&logoColor=white)
 ![Images](https://img.shields.io/badge/images-ghcr.io%2Fscanopy-blue)
 ![Database](https://img.shields.io/badge/database-postgres%2017-336791?logo=postgresql&logoColor=white)
@@ -57,7 +59,7 @@ A [Docker Compose](https://docs.docker.com/compose/) stack for **[Scanopy](https
    mkdir -p scanopy && cd scanopy
 ```
 
-2. **Create a `.env` file** and set a real database password:
+2. **Create a `.env` file** and set a real database password (copy `.env.example` as a starting point):
 
 ```bash
    cat > .env <<'EOF'
@@ -251,6 +253,23 @@ The `daemon-config` named volume should also be backed up if you want to preserv
 docker run --rm -v scanopy_daemon-config:/from -v "$PWD":/to alpine \
   tar -czf /to/scanopy-daemon-config-$(date +%F).tar.gz -C /from .
 ```
+
+**Restore**
+
+1. `docker compose down` (keeps volumes; use `down -v` only for a from-scratch rebuild — that
+   deletes the database).
+2. Database: either `gunzip -c scanopy-db-<date>.sql.gz | docker compose exec -T postgres
+   psql -U postgres scanopy`, or wipe `postgres_data` and let first-init recreate the schema,
+   then restore the dump.
+3. Application data: untar the `data/` backup back into the stack directory.
+4. Daemon identity (if backed up): untar into a fresh `daemon-config` volume, then
+   `docker compose up -d` — the daemon must re-appear as the same device, not a new one.
+5. Verify health with `docker compose ps` and confirm the last scan timestamp in the UI.
+
+Note: scan state (discovered hosts, service fingerprints, diagrams) lives in the PostgreSQL
+database — the `./data` bind mount holds server application data only. There are no NAS/remote
+backup targets configured in this stack; point your host backup tooling (e.g. snapshots, rsync)
+at the volumes and `./data` above.
 
 **Full teardown** (keeps volumes; add `-v` to also delete them — destructive):
 
